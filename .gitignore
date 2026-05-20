@@ -1,0 +1,5 @@
+.env
+*.env.local
+output.wav
+*.wav
+!examples/sample.wav

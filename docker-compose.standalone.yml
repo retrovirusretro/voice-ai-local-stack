@@ -1,0 +1,90 @@
+# Voice AI Local Stack — Standalone Mode
+# Includes everything: FunASR + CosyVoice 3 + Ollama + n8n
+# Usage: docker compose -f docker-compose.standalone.yml up -d
+
+services:
+  funasr:
+    image: registry.cn-hangzhou.aliyuncs.com/funasr_repo/funasr:latest
+    container_name: funasr
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:10095:10095"
+      - "127.0.0.1:10096:10096"
+    environment:
+      - FUNASR_MODEL=paraformer-zh
+      - FUNASR_VAD_MODEL=fsmn-vad
+      - FUNASR_PUNC_MODEL=ct-punc
+    volumes:
+      - funasr-models:/workspace/models
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:10096/health"]
+      interval: 30s
+      retries: 10
+      start_period: 120s
+
+  cosyvoice:
+    image: registry.cn-hangzhou.aliyuncs.com/funasr_repo/cosyvoice3:latest
+    container_name: cosyvoice
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:50000:50000"
+    environment:
+      - COSYVOICE_MODEL=cosyvoice3-300m
+    volumes:
+      - cosyvoice-models:/workspace/pretrained_models
+    deploy:
+      resources:
+        limits:
+          memory: 6G
+        reservations:
+          memory: 3G
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:50000/health"]
+      interval: 30s
+      retries: 10
+      start_period: 120s
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: voice-ollama
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 15s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+        reservations:
+          memory: 4G
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: voice-n8n
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=admin
+      - N8N_BASIC_AUTH_PASSWORD=admin123
+    volumes:
+      - n8n-data:/home/node/.n8n
+
+volumes:
+  funasr-models:
+  cosyvoice-models:
+  ollama-models:
+  n8n-data:

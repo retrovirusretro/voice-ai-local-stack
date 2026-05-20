@@ -1,0 +1,150 @@
+{
+  "name": "Voice AI Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-pipeline",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "Voice Pipeline Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [200, 400],
+      "webhookId": "voice-pipeline"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.body.audio_base64 }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "check-audio",
+      "name": "Has Audio?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [420, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://funasr:10096/api/transcribe",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "audio_base64",
+              "value": "={{ $json.body.audio_base64 }}"
+            },
+            {
+              "name": "language",
+              "value": "={{ $json.body.language || 'auto' }}"
+            }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "funasr",
+      "name": "FunASR — Speech to Text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Use transcribed text or direct text input\nconst audioText = $('FunASR — Speech to Text').first()?.json?.text;\nconst directText = $('Voice Pipeline Webhook').first()?.json?.body?.text;\nreturn [{ json: { text: audioText || directText } }];"
+      },
+      "id": "merge-text",
+      "name": "Get Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [860, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/generate",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "model", "value": "llama3" },
+            { "name": "prompt", "value": "={{ $json.text }}" },
+            { "name": "stream", "value": false }
+          ]
+        },
+        "options": { "timeout": 60000 }
+      },
+      "id": "ollama",
+      "name": "Ollama — LLM Response",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1080, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://cosyvoice:50000/api/tts",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "text", "value": "={{ $json.response }}" },
+            { "name": "speed", "value": 1.0 },
+            { "name": "format", "value": "wav" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "cosyvoice",
+      "name": "CosyVoice — Text to Speech",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1300, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ transcript: $('Get Text').first().json.text, text_response: $('Ollama — LLM Response').first().json.response, audio_base64: $json.audio_base64 }) }}",
+        "options": {}
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1520, 400]
+    }
+  ],
+  "connections": {
+    "Voice Pipeline Webhook": {
+      "main": [[{ "node": "Has Audio?", "type": "main", "index": 0 }]]
+    },
+    "Has Audio?": {
+      "main": [
+        [{ "node": "FunASR — Speech to Text", "type": "main", "index": 0 }],
+        [{ "node": "Get Text", "type": "main", "index": 0 }]
+      ]
+    },
+    "FunASR — Speech to Text": {
+      "main": [[{ "node": "Get Text", "type": "main", "index": 0 }]]
+    },
+    "Get Text": {
+      "main": [[{ "node": "Ollama — LLM Response", "type": "main", "index": 0 }]]
+    },
+    "Ollama — LLM Response": {
+      "main": [[{ "node": "CosyVoice — Text to Speech", "type": "main", "index": 0 }]]
+    },
+    "CosyVoice — Text to Speech": {
+      "main": [[{ "node": "Respond", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Full voice pipeline: audio (base64) OR text → FunASR → Ollama → CosyVoice → {transcript, text_response, audio_base64}"
+  }
+}
